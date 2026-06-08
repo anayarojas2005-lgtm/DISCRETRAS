@@ -1,9 +1,10 @@
 # ╔══════════════════════════════════════════════════════╗
 # ║   CRIBA DE ERATÓSTENES — SIMULADOR DEFINITIVO        ║
 # ║   Animación HD + MP4 + Sonido + Espiral Ulam         ║
+# ║   ✅ CON SELECCIÓN DE TIPO DE GRÁFICO               ║
 # ╚══════════════════════════════════════════════════════╝
 
-!pip install imageio[ffmpeg] matplotlib numpy Pillow -q
+!pip install imageio[ffmpeg] matplotlib numpy Pillow ipywidgets -q
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -13,8 +14,10 @@ from matplotlib.colors import hsv_to_rgb
 import imageio.v2 as imageio
 import io
 from PIL import Image as PILImage
-from IPython.display import Image, display, HTML, Audio
+from IPython.display import Image, display, HTML, Audio, FileLink, clear_output
 import math
+import os
+import ipywidgets as widgets
 
 # ── Parámetros globales ────────────────────────────────
 SIZE = (1280, 720)   # HD
@@ -35,8 +38,6 @@ def sieve_steps(n):
             steps.append({'prime':p,'eliminated':set(eliminated),'new':set(new_e)})
     return steps, [i for i in range(2,n+1) if is_p[i]]
 
-steps, PRIMES = sieve_steps(N)
-
 # ══════════════════════════════════════════════════════
 # 2. RENDER FRAME HELPER — tamaño fijo garantizado
 # ══════════════════════════════════════════════════════
@@ -53,14 +54,16 @@ def to_frame(fig):
 # 3A. ANIMACIÓN GRILLA (con animaciones suaves)
 # ══════════════════════════════════════════════════════
 def make_grid_frame(eliminated, prime=None, new_set=None, title="",
-                    alpha_map=None):
-    COLS=10; rows=math.ceil((N-1)/COLS)
+                    alpha_map=None, n_val=N):
+    COLS=10; rows=math.ceil((n_val-1)/COLS)
     fig,ax=plt.subplots(figsize=(14,rows*1.2+2))
     ax.set_xlim(0,COLS); ax.set_ylim(0,rows+0.5)
     ax.axis('off'); fig.patch.set_facecolor('#0d0d1a')
     ax.set_facecolor('#0d0d1a')
+    
+    steps_temp, primes_temp = sieve_steps(n_val)
 
-    for num in range(2,N+1):
+    for num in range(2,n_val+1):
         col=(num-2)%COLS; row=rows-1-(num-2)//COLS
         a=alpha_map.get(num,1.0) if alpha_map else 1.0
         if num==prime:
@@ -69,9 +72,9 @@ def make_grid_frame(eliminated, prime=None, new_set=None, title="",
             color='#e74c3c'
         elif num in eliminated:
             color='#c0392b'
-        elif num in PRIMES:
+        elif num in primes_temp:
             # Rainbow primes!
-            h=(PRIMES.index(num)/len(PRIMES)); color=hsv_to_rgb([h,0.8,0.9])
+            h=(primes_temp.index(num)/len(primes_temp)); color=hsv_to_rgb([h,0.8,0.9])
         else:
             color='#2c3e50'
 
@@ -161,126 +164,237 @@ def make_galaxy_frame(n=500):
     return to_frame(fig)
 
 # ══════════════════════════════════════════════════════
-# 4. GENERAR FRAMES — Criba animada con transiciones
+# 4. GENERAR FRAMES — Según tipo seleccionado
 # ══════════════════════════════════════════════════════
-print("🎬 Generando frames de la criba...")
-frames = []
+def generate_grid_animation(n_val):
+    """Genera animación de GRILLA"""
+    print("🎬 Generando frames de la Grilla...")
+    frames = []
+    steps, PRIMES = sieve_steps(n_val)
+    
+    # Frame intro
+    frames.append(make_grid_frame(set(),
+        title=f"Criba de Eratóstenes — Números del 2 al {n_val}",
+        n_val=n_val))
 
-# Frame intro
-frames.append(make_grid_frame(set(),
-    title=f"Criba de Eratóstenes — Números del 2 al {N}"))
+    # Frames de cada paso
+    for step in steps:
+        p=step['prime']; prev_e=step['eliminated']-step['new']
+        # a) Mostrar primo actual
+        frames.append(make_grid_frame(prev_e,prime=p,
+            title=f"Primo actual: {p} → eliminando sus múltiplos...",
+            n_val=n_val))
+        # b) Transición suave (2 frames intermedios)
+        for frac in [0.5, 1.0]:
+            new_partial={x for i,x in enumerate(sorted(step['new']))
+                         if i<max(1,int(len(step['new'])*frac))}
+            frames.append(make_grid_frame(prev_e|new_partial,prime=p,
+                new_set=new_partial,
+                title=f"Tachando múltiplos de {p}... ({len(prev_e|new_partial)} eliminados)",
+                n_val=n_val))
+        # c) Estado completo tras el paso
+        frames.append(make_grid_frame(step['eliminated'],
+            title=f"✓ Múltiplos de {p} eliminados | Total: {len(step['eliminated'])} compuestos",
+            n_val=n_val))
 
-# Frames de cada paso
-for step in steps:
-    p=step['prime']; prev_e=step['eliminated']-step['new']
-    # a) Mostrar primo actual
-    frames.append(make_grid_frame(prev_e,prime=p,
-        title=f"Primo actual: {p} → eliminando sus múltiplos..."))
-    # b) Transición suave (2 frames intermedios)
-    for frac in [0.5, 1.0]:
-        new_partial={x for i,x in enumerate(sorted(step['new']))
-                     if i<max(1,int(len(step['new'])*frac))}
-        frames.append(make_grid_frame(prev_e|new_partial,prime=p,
-            new_set=new_partial,
-            title=f"Tachando múltiplos de {p}... ({len(prev_e|new_partial)} eliminados)"))
-    # c) Estado completo tras el paso
-    frames.append(make_grid_frame(step['eliminated'],
-        title=f"✓ Múltiplos de {p} eliminados | Total: {len(step['eliminated'])} compuestos"))
+    # Frame final grilla
+    frames.append(make_grid_frame(
+        set(i for i in range(2,n_val+1) if i not in PRIMES),
+        title=f"🎉 Criba completa! {len(PRIMES)} primos en [2,{n_val}]: {PRIMES[:10]}...",
+        n_val=n_val))
 
-# Frame final criba
-frames.append(make_grid_frame(
-    set(i for i in range(2,N+1) if i not in PRIMES),
-    title=f"🎉 Criba completa! {len(PRIMES)} primos en [2,{N}]: {PRIMES[:10]}..."))
+    print(f"✅ {len(frames)} frames generados para Grilla")
+    return frames
 
-# Espiral de Ulam (5 frames)
-print("🌀 Generando Espiral de Ulam...")
-ulam=make_ulam_frame(31)
-for _ in range(5): frames.append(ulam)
+def generate_ulam_animation(n_val):
+    """Genera animación de ESPIRAL DE ULAM"""
+    print("🌀 Generando Espiral de Ulam...")
+    frames = []
+    sz = int(np.sqrt(n_val)) | 1  # Make it odd
+    ulam = make_ulam_frame(max(11, sz))
+    for _ in range(15):  # 15 frames para que dure más
+        frames.append(ulam)
+    print(f"✅ {len(frames)} frames generados para Espiral de Ulam")
+    return frames
 
-# Galaxia de primos (5 frames)
-print("🌌 Generando Galaxia de Primos...")
-gal=make_galaxy_frame(500)
-for _ in range(5): frames.append(gal)
-
-print(f"✅ {len(frames)} frames generados")
-
-# ══════════════════════════════════════════════════════
-# 5. EXPORTAR GIF HD
-# ══════════════════════════════════════════════════════
-print("💾 Guardando GIF HD...")
-imageio.mimsave('primos_HD.gif', frames, fps=FPS, loop=0)
-display(Image(filename='primos_HD.gif'))
-print("✅ GIF guardado: primos_HD.gif")
-
-# ══════════════════════════════════════════════════════
-# 6. EXPORTAR MP4
-# ══════════════════════════════════════════════════════
-print("🎥 Guardando MP4...")
-with imageio.get_writer('primos.mp4', fps=FPS,
-                         codec='libx264',
-                         quality=8) as writer:
-    for f in frames:
-        writer.append_data(f)
-print("✅ Video guardado: primos.mp4")
-
-# ══════════════════════════════════════════════════════
-# 7. SONIDO — Tono por número primo (beep scipy)
-# ══════════════════════════════════════════════════════
-try:
-    from scipy.io.wavfile import write as wav_write
-    sr=22050; beeps=[]
-    for p in PRIMES[:20]:
-        freq=200+p*8  # frecuencia basada en el primo
-        t=np.linspace(0,0.15,int(sr*0.15))
-        wave=(np.sin(2*np.pi*freq*t)*0.3*np.exp(-t*15)).astype(np.float32)
-        silence=np.zeros(int(sr*0.05),dtype=np.float32)
-        beeps.extend(wave); beeps.extend(silence)
-    audio=np.array(beeps)
-    wav_write('primos_sound.wav',sr,audio)
-    display(Audio('primos_sound.wav'))
-    print("🔊 Audio generado: primos_sound.wav")
-except ImportError:
-    print("⚠️ scipy no disponible — instala con: !pip install scipy")
+def generate_galaxy_animation(n_val):
+    """Genera animación de GALAXIA DE PRIMOS"""
+    print("🌌 Generando Galaxia de Primos...")
+    frames = []
+    gal = make_galaxy_frame(n_val)
+    for _ in range(15):  # 15 frames para que dure más
+        frames.append(gal)
+    print(f"✅ {len(frames)} frames generados para Galaxia de Primos")
+    return frames
 
 # ══════════════════════════════════════════════════════
-# 8. INTERFAZ INTERACTIVA (ipywidgets)
+# 5. GENERAR SONIDO
 # ══════════════════════════════════════════════════════
-try:
-    import ipywidgets as widgets
-    from IPython.display import clear_output
+def generate_sound(n_val):
+    """Genera sonido para los primos"""
+    try:
+        from scipy.io.wavfile import write as wav_write
+        steps, PRIMES = sieve_steps(n_val)
+        sr=22050; beeps=[]
+        for p in PRIMES[:min(20, len(PRIMES))]:
+            freq=200+p*8
+            t=np.linspace(0,0.15,int(sr*0.15))
+            wave=(np.sin(2*np.pi*freq*t)*0.3*np.exp(-t*15)).astype(np.float32)
+            silence=np.zeros(int(sr*0.05),dtype=np.float32)
+            beeps.extend(wave); beeps.extend(silence)
+        audio=np.array(beeps)
+        wav_write('primos_sound.wav',sr,audio)
+        print("🔊 Audio generado: primos_sound.wav")
+        return True
+    except ImportError:
+        print("⚠️ scipy no disponible — instala con: !pip install scipy")
+        return False
 
-    out=widgets.Output()
-    n_slider=widgets.IntSlider(value=50,min=10,max=200,step=5,
-                                description='Hasta N:')
-    mode_dd=widgets.Dropdown(options=['Grilla','Espiral Ulam','Galaxia'],
-                              value='Grilla',description='Modo:')
-    btn=widgets.Button(description='▶ Generar',button_style='success')
+# ══════════════════════════════════════════════════════
+# 6. EXPORTAR ARCHIVOS
+# ══════════════════════════════════════════════════════
+def export_files(frames, animation_type, n_val):
+    """Exporta GIF y MP4"""
+    filename_base = f"primos_{animation_type}_{n_val}"
+    
+    # GIF
+    print(f"💾 Guardando GIF...")
+    gif_name = f"{filename_base}.gif"
+    imageio.mimsave(gif_name, frames, fps=FPS, loop=0)
+    print(f"✅ GIF guardado: {gif_name}")
+    
+    # MP4
+    print(f"🎥 Guardando MP4...")
+    mp4_name = f"{filename_base}.mp4"
+    with imageio.get_writer(mp4_name, fps=FPS, codec='libx264', quality=8) as writer:
+        for f in frames:
+            writer.append_data(f)
+    print(f"✅ Video guardado: {mp4_name}")
+    
+    return gif_name, mp4_name
 
-    def on_click(_):
-        with out:
-            clear_output(wait=True)
-            n=n_slider.value; mode=mode_dd.value
-            if mode=='Grilla':
-                st,pr=sieve_steps(n)
-                elim=st[-1]['eliminated'] if st else set()
-                f=make_grid_frame(elim,title=f"Primos hasta {n}: {pr}")
-                fig2,ax2=plt.subplots(figsize=(14,math.ceil((n-1)/10)*1.2+2))
-                ax2.imshow(f); ax2.axis('off')
-                plt.tight_layout(); plt.show()
-            elif mode=='Espiral Ulam':
-                sz=int(np.sqrt(n))|1  # odd number
-                f=make_ulam_frame(max(11,sz))
-                fig2,ax2=plt.subplots(figsize=(6,6))
-                ax2.imshow(f); ax2.axis('off'); plt.show()
-            else:
-                f=make_galaxy_frame(n)
-                fig2,ax2=plt.subplots(figsize=(6,6))
-                ax2.imshow(f); ax2.axis('off'); plt.show()
+# ══════════════════════════════════════════════════════
+# 7. INTERFAZ PRINCIPAL — SELECCIONAR TIPO
+# ══════════════════════════════════════════════════════
 
-    btn.on_click(on_click)
-    display(widgets.VBox([
-        widgets.HBox([n_slider,mode_dd,btn]),
-        out
-    ]))
-except ImportError:
-    print("⚠️ ipywidgets no disponible en este entorno")
+display(HTML("""
+<div style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            padding: 25px; border-radius: 10px; color: white; font-family: Arial; text-align: center;">
+    <h1 style="color: #f39c12; margin: 0;">🎬 CRIBA DE ERATÓSTENES</h1>
+    <p style="color: #bdc3c7; margin: 10px 0;">Selecciona el tipo de visualización que deseas generar</p>
+</div>
+"""))
+
+# Output para mostrar mensajes
+output_status = widgets.Output()
+
+# Controles
+animation_type = widgets.RadioButtons(
+    options=['Grilla Animada', 'Espiral de Ulam', 'Galaxia de Primos'],
+    value='Grilla Animada',
+    description='Tipo:',
+    style={'description_width': '120px'},
+    layout=widgets.Layout(width='300px')
+)
+
+n_slider = widgets.IntSlider(
+    value=100,
+    min=20,
+    max=300,
+    step=10,
+    description='Hasta N:',
+    style={'description_width': '120px'},
+    layout=widgets.Layout(width='300px')
+)
+
+generate_sound_checkbox = widgets.Checkbox(
+    value=True,
+    description='✓ Generar sonido',
+    layout=widgets.Layout(width='300px')
+)
+
+btn_generate = widgets.Button(
+    description='▶ GENERAR VIDEO',
+    button_style='success',
+    tooltip='Generar video del tipo seleccionado',
+    layout=widgets.Layout(width='300px', height='40px')
+)
+
+# Manejador del botón
+def on_generate_clicked(_):
+    output_status.clear_output(wait=True)
+    with output_status:
+        try:
+            anim_type = animation_type.value
+            n_val = n_slider.value
+            
+            print(f"\n{'='*60}")
+            print(f"🎯 Generando: {anim_type} (hasta {n_val})")
+            print(f"{'='*60}\n")
+            
+            # Seleccionar generador según tipo
+            if anim_type == 'Grilla Animada':
+                frames = generate_grid_animation(n_val)
+            elif anim_type == 'Espiral de Ulam':
+                frames = generate_ulam_animation(n_val)
+            else:  # Galaxia de Primos
+                frames = generate_galaxy_animation(n_val)
+            
+            # Generar sonido si está seleccionado
+            if generate_sound_checkbox.value:
+                generate_sound(n_val)
+            
+            # Exportar
+            gif_name, mp4_name = export_files(frames, anim_type.replace(' ', '_'), n_val)
+            
+            print(f"\n{'='*60}")
+            print(f"✅ ¡LISTO! Archivos generados:")
+            print(f"{'='*60}")
+            print(f"📽️  {mp4_name}")
+            print(f"🎬 {gif_name}")
+            if generate_sound_checkbox.value:
+                print(f"🔊 primos_sound.wav")
+            print(f"{'='*60}\n")
+            
+            # Mostrar enlaces de descarga
+            display(HTML("""
+            <div style="background: #0d0d1a; padding: 15px; border-radius: 8px; margin-top: 20px;">
+                <h3 style="color: #2ecc71;">📥 DESCARGA TUS ARCHIVOS</h3>
+                <p style="color: #bdc3c7;">Haz clic derecho en los archivos de abajo y selecciona "Descargar"</p>
+            </div>
+            """))
+            
+            # Mostrar archivos generados
+            if os.path.exists(mp4_name):
+                display(FileLink(mp4_name, result_html_prefix='📽️ Descargar: '))
+            if os.path.exists(gif_name):
+                display(FileLink(gif_name, result_html_prefix='🎬 Descargar: '))
+            if os.path.exists('primos_sound.wav') and generate_sound_checkbox.value:
+                display(FileLink('primos_sound.wav', result_html_prefix='🔊 Descargar: '))
+            
+        except Exception as e:
+            print(f"❌ Error: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
+btn_generate.on_click(on_generate_clicked)
+
+# Panel de controles
+control_panel = widgets.VBox([
+    widgets.HTML("<h3 style='color: white;'>⚙️ OPCIONES</h3>"),
+    animation_type,
+    n_slider,
+    generate_sound_checkbox,
+    btn_generate
+], layout=widgets.Layout(
+    border='2px solid #f39c12',
+    padding='20px',
+    border_radius='8px',
+    background='#1a1a2e'
+))
+
+# Mostrar interfaz
+display(control_panel)
+display(output_status)
+
+print("\n✅ Interfaz lista. Selecciona tus opciones y haz clic en 'GENERAR VIDEO'")
